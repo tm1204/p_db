@@ -23,7 +23,8 @@
   .label { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 0.4rem; }
   .sub { color: var(--muted); font-size: 0.95rem; }
   .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; margin-bottom: 0.8rem; }
-  .cats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; margin-bottom: 0.5rem; }
+  .cats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; margin-bottom: 0.5rem; }
+  .cats button { padding: 0.6rem 0.3rem; font-size: 0.9rem; }
   #gymrow label { display: block; margin-top: 0.6rem; color: var(--muted); font-size: 0.9rem; }
   #gymrow input { margin-top: 0.2rem; }
   .moves { margin: 0.5rem 0 0; padding-left: 1.2rem; }
@@ -31,10 +32,14 @@
   .cue { color: var(--amber); font-weight: 700; font-size: 1.2rem; text-align: center; min-height: 1.6rem; }
   .big.name { font-size: 2.2rem; }
   button, input { font: inherit; color: var(--text); }
-  button { background: var(--card); border: 1px solid var(--border); border-radius: 0.6rem; padding: 0.8rem; min-height: 3rem; }
+  button { touch-action: manipulation; background: var(--card); border: 1px solid var(--border); border-radius: 0.6rem; padding: 0.8rem; min-height: 3rem; }
   button.on { border-color: var(--accent); color: var(--accent); }
   button.go { width: 100%; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
   button.stop { width: 100%; min-height: 6rem; background: var(--red); border-color: var(--red); color: #fff; font-size: 1.6rem; font-weight: 700; }
+  button.stop.minor { min-height: 3rem; font-size: 1rem; font-weight: 600; }
+  button.round { width: 100%; min-height: 15rem; margin-bottom: 0.8rem; background: var(--green); border-color: var(--green); color: var(--bg);
+    font-size: 1.1rem; font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.3rem; }
+  button.round b { font-size: 5.5rem; line-height: 1; font-variant-numeric: tabular-nums; }
   button.small { padding: 0.5rem 0.8rem; min-height: 2.5rem; font-size: 0.9rem; }
   input { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 0.6rem; padding: 0.8rem; font-size: 1.3rem; }
   .field { display: flex; gap: 0.6rem; align-items: center; margin: 0.6rem 0 0.9rem; }
@@ -46,7 +51,7 @@
   .row:last-child { border-bottom: 0; }
   .row .x { padding: 0.2rem 0.6rem; min-height: 0; }
   .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 0.7rem; }
-  .hide { display: none; }
+  .hide { display: none !important; }
   #msg { color: var(--green); min-height: 1.3rem; font-size: 0.9rem; margin-top: 0.4rem; }
 </style>
 </head>
@@ -80,6 +85,7 @@
       <div class="cue" id="cue"></div>
       <div class="sub" style="text-align:center" id="info"></div>
     </div>
+    <button class="round hide" id="cround"><span>TAP AFTER EACH ROUND</span><b id="ccount">0</b></button>
     <button class="stop" id="fail">FAILED</button>
   </div>
 
@@ -97,6 +103,13 @@
     <div class="label">Gym sessions</div>
     <div id="gymhist"></div>
     <div class="btns"><button class="small" id="gymcopy">Copy all (CSV)</button></div>
+    <div class="sub">Results are stored on this device only.</div>
+  </div>
+
+  <div class="card hide" id="cindycard">
+    <div class="label">Cindy sessions</div>
+    <div id="cindyhist"></div>
+    <div class="btns"><button class="small" id="cindycopy">Copy all (CSV)</button></div>
     <div class="sub">Results are stored on this device only.</div>
   </div>
 
@@ -161,8 +174,10 @@ const SPEED = {
        segs: [0, 1, 2, 3].reduce((a, i) => a.concat(i < 3 ? [W(BURN[i % 2], 45, "Round " + (Math.floor(i / 2) + 1) + " of 2"), R("Rest", 15, "Round " + (Math.floor(i / 2) + 1) + " of 2")] : [W(BURN[i % 2], 45, "Round 2 of 2")]), []) },
 };
 const GYM = { len: 3, rounds: 13, rest: 30 }; // gym session defaults, adjustable on the page
-const KEY = "kbtests", SKEY = "kbspeed", GKEY = "kbgym";
-let mode = "speed", sp = 1, segs = [], total = 0, runName = "", recorded = false, histTab = 1, gymLen = 0;
+// Cindy: as many rounds as possible in 20 minutes; one tap of the big button per completed round.
+const CINDY = { len: 20 * 60, moves: ["5 pull-ups", "10 push-ups", "15 squats"] };
+const KEY = "kbtests", SKEY = "kbspeed", GKEY = "kbgym", CKEY = "kbcindy";
+let mode = "speed", sp = 1, segs = [], total = 0, runName = "", recorded = false, histTab = 1, gymLen = 0, rounds = 0;
 let test = 1, ctx = null, t0 = 0, timer = null, wake = null, awake = false, nextBeep = 0, pace = 0, heldNow = 0, lastHeld = 0;
 
 const $ = id => document.getElementById(id);
@@ -175,6 +190,8 @@ const sload = () => { try { return JSON.parse(localStorage.getItem(SKEY)) || [];
 const sstore = list => { try { localStorage.setItem(SKEY, JSON.stringify(list)); } catch (e) { say("Could not save on this device"); } };
 const gload = () => { try { return JSON.parse(localStorage.getItem(GKEY)) || []; } catch (e) { return []; } };
 const gstore = list => { try { localStorage.setItem(GKEY, JSON.stringify(list)); } catch (e) { say("Could not save on this device"); } };
+const cload = () => { try { return JSON.parse(localStorage.getItem(CKEY)) || []; } catch (e) { return []; } };
+const cstore = list => { try { localStorage.setItem(CKEY, JSON.stringify(list)); } catch (e) { say("Could not save on this device"); } };
 const say = t => { $("msg").textContent = t; };
 const today = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 const show = id => ["setup", "run", "done"].forEach(x => $(x).classList.toggle("hide", x !== id));
@@ -207,12 +224,13 @@ function gymHint() {
 function pick(t) {
   document.querySelectorAll("#tabs button").forEach((b, i) => b.classList.toggle("on", i + 1 === t));
   $("valrow").classList.toggle("hide", mode !== "test");
-  $("start").textContent = mode === "test" ? "Start test" : mode === "gym" ? "Start gym session" : "Start " + SPEED[t].name.toLowerCase();
+  $("start").textContent = { test: "Start test", gym: "Start gym session", cindy: "Start Cindy" }[mode] || "Start " + SPEED[t].name.toLowerCase();
   const all = mode === "test" && t === 4; // the "All" tab: results of tests 1 to 3 grouped by date, no timer
   $("maincard").classList.toggle("hide", all);
   $("copybtns").classList.toggle("hide", !all);
   $("histcard").classList.toggle("hide", mode !== "test");
   $("gymcard").classList.toggle("hide", mode !== "gym");
+  $("cindycard").classList.toggle("hide", mode !== "cindy");
   $("spdcard").classList.toggle("hide", mode !== "speed" || t !== 3); // shown once, under the Burnout tab
   $("gymrow").classList.toggle("hide", mode !== "gym");
   if (mode === "gym") {
@@ -220,6 +238,16 @@ function pick(t) {
     $("tdesc").textContent = "Timed rounds with a rest between them. Adjust below.";
     $("glen").value = GYM.len; $("grounds").value = GYM.rounds; $("grest").value = GYM.rest;
     gymHint();
+    return;
+  }
+  if (mode === "cindy") {
+    $("tname").textContent = "Cindy";
+    $("tdesc").textContent = "As many rounds as possible in " + CINDY.len / 60 + " minutes. Each round:";
+    const ul = document.createElement("ul");
+    ul.className = "moves";
+    CINDY.moves.forEach(m => { const li = document.createElement("li"); li.textContent = m; ul.appendChild(li); });
+    $("tdesc").appendChild(ul);
+    $("hint").textContent = "Tap the big button after each round. Plus a " + LEAD + " second count-in.";
     return;
   }
   if (mode === "speed") {
@@ -413,6 +441,84 @@ function renderGym() {
   });
 }
 
+// Cindy: 20 minute countdown. Logged when time runs out or on cancel early, as long as at least one round was tapped.
+async function startCindy() {
+  rounds = 0; recorded = false; total = CINDY.len;
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  await ctx.resume();
+  awake = true; await keepAwake();
+  t0 = ctx.currentTime + LEAD;
+  tone(1200, t0, 0.4, 0.5);
+  for (let k = 1; k <= 3; k++) tone(880, t0 + total - k, 0.08, 0.6);
+  tone(500, t0 + total, 1, 0.5);
+  $("ccount").textContent = "0";
+  $("cround").classList.remove("hide");
+  $("fail").textContent = "CANCEL EARLY"; $("fail").classList.add("minor");
+  show("run");
+  timer = setInterval(tickCindy, 100);
+  tickCindy();
+}
+function tickCindy() {
+  if (recorded) return;
+  const e = ctx.currentTime - t0;
+  $("held").className = "big";
+  $("cue").textContent = "";
+  if (e < 0) { $("phase").textContent = "GET READY"; $("phase").className = "phase ready"; $("held").textContent = Math.ceil(-e); $("info").textContent = "Cindy"; return; }
+  if (e >= total) { endCindy(total); return; }
+  $("phase").textContent = "CINDY"; $("phase").className = "phase work";
+  $("held").textContent = mmss(Math.ceil(total - e));
+  $("info").textContent = "5 pull-ups | 10 push-ups | 15 squats";
+}
+function tapRound() {
+  if (recorded || !ctx || ctx.currentTime < t0) return; // ignored during the count-in and after the end
+  rounds++;
+  $("ccount").textContent = rounds;
+}
+function endCindy(e) {
+  clearInterval(timer);
+  recorded = true;
+  const c = ctx;
+  setTimeout(() => c.close().catch(() => {}), e >= total ? 1500 : 0); // let the final tone play
+  awake = false;
+  if (wake) wake.release().catch(() => {});
+  const s = Math.min(total, Math.floor(e));
+  if (rounds) { const list = cload(); list.push({ d: today(), s, r: rounds }); cstore(list); renderCindy(); }
+  $("phase").textContent = "DONE"; $("phase").className = "phase ready";
+  $("held").textContent = mmss(s);
+  $("info").textContent = rounds + " rounds" + (rounds ? "" : ", not recorded");
+  $("cround").classList.add("hide");
+  $("fail").textContent = "BACK";
+}
+// Cancel early (records via endCindy), or BACK once ended. Cancelling inside the count-in records nothing.
+function stopCindy() {
+  if (!recorded) {
+    const e = ctx.currentTime - t0;
+    if (e > 0) { endCindy(e); return; }
+    clearInterval(timer);
+    ctx.close().catch(() => {});
+    awake = false;
+    if (wake) wake.release().catch(() => {});
+  }
+  $("cround").classList.add("hide");
+  $("fail").classList.remove("minor"); $("fail").textContent = "FAILED";
+  show("setup");
+  pick(1);
+}
+function renderCindy() {
+  const list = cload();
+  $("cindyhist").innerHTML = list.length ? "" : '<div class="sub">No Cindy sessions yet.</div>';
+  list.map((e, i) => [e, i]).reverse().forEach(([e, i]) => {
+    const d = document.createElement("div");
+    d.className = "row";
+    d.innerHTML = "<span>" + e.d + " | " + mmss(e.s) + " | <b>" + e.r + " rounds</b></span>";
+    const x = document.createElement("button");
+    x.className = "x small"; x.textContent = "x";
+    x.onclick = () => { if (confirm("Delete this entry?")) { list.splice(i, 1); cstore(list); renderCindy(); } };
+    d.appendChild(x);
+    $("cindyhist").appendChild(d);
+  });
+}
+
 function stopSpeed() {
   clearInterval(timer);
   if (mode === "gym" && !recorded && ctx && ctx.currentTime > t0) logGym(ctx.currentTime - t0);
@@ -492,29 +598,38 @@ async function copy(text) {
   catch (e) { const a = document.createElement("textarea"); a.value = text; document.body.appendChild(a); a.select(); document.execCommand("copy"); a.remove(); say("Copied"); }
 }
 
-const TABS = { speed: ["Warm-up", "Circuit", "Burnout"], test: ["Test 1", "Test 2", "Test 3", "All"], gym: [] };
-const CATS = [["gym", "Gym session"], ["speed", "Speed session"], ["test", "Tests"]];
+const TABS = { speed: ["Warm-up", "Circuit", "Burnout"], test: ["Test 1", "Test 2", "Test 3", "All"], gym: [], cindy: [] };
+const CATS = [["gym", "Gym session"], ["speed", "Speed session"], ["test", "Tests"], ["cindy", "CINDY"]];
 function category(m) {
   mode = m;
   document.querySelectorAll("#cats button").forEach((b, i) => b.classList.toggle("on", CATS[i][0] === m));
-  $("tabs").classList.toggle("hide", m === "gym");
+  $("tabs").classList.toggle("hide", !TABS[m].length);
   $("tabs").innerHTML = "";
   TABS[m].forEach((label, i) => { const b = document.createElement("button"); b.textContent = label; b.onclick = () => pick(i + 1); $("tabs").appendChild(b); });
   pick(1);
 }
 CATS.forEach(([m, label]) => { const b = document.createElement("button"); b.textContent = label; b.onclick = () => category(m); $("cats").appendChild(b); });
-$("start").onclick = () => (mode === "test" ? start() : startSpeed());
-$("fail").onclick = () => (mode === "test" ? finish(heldNow) : stopSpeed());
+// Ignore a second tap on Start while a session is still starting (it waits on audio and the wake lock).
+let starting = false;
+$("start").onclick = async () => {
+  if (starting) return;
+  starting = true;
+  try { await (mode === "test" ? start() : mode === "cindy" ? startCindy() : startSpeed()); } finally { starting = false; }
+};
+$("fail").onclick = () => (mode === "test" ? finish(heldNow) : mode === "cindy" ? stopCindy() : stopSpeed());
+$("cround").onclick = tapRound;
 ["glen", "grounds", "grest", "gbeep"].forEach(id => $(id).addEventListener("input", gymHint));
 $("save").onclick = save;
 $("discard").onclick = back;
 $("gymcopy").onclick = () => copy(["date,round_min,rounds_completed"].concat(gload().map(e => [e.d, e.len, e.r].join(","))).join("\n"));
+$("cindycopy").onclick = () => copy(["date,duration,rounds"].concat(cload().map(e => [e.d, mmss(e.s), e.r].join(","))).join("\n"));
 $("spdcopy").onclick = () => copy(["date,time"].concat(sload().map(e => [e.d, e.t || ""].join(","))).join("\n"));
 $("copyrow").onclick = () => copy(row());
 $("copyall").onclick = () => copy(["date,test,pace,held_sec,note"].concat(load().map(e => [e.d, e.t, e.p, e.held, '"' + (e.n || "").replace(/"/g, "'") + '"'].join(","))).join("\n"));
 category("gym");
 renderGym();
 renderSpeed();
+renderCindy();
 </script>
 </body>
 </html>
